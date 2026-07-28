@@ -713,6 +713,11 @@ pub async fn run_endpoint_guarded(
     if !endpoint_rate_ok(owner) {
         return Err("rate limit exceeded — too many endpoint runs, slow down".to_string());
     }
+    // Refuse a model with no published worker BEFORE authorizing payment — never
+    // take money for something that can't run (mission item 2).
+    if let Some(reason) = crate::gateway::unavailable_reason(&key) {
+        return Err(reason);
+    }
     let (settled_via, _funded) = match authorize(&state, &req, None).await {
         Ok(v) => v,
         Err(requirements) => return Ok(SubmitOutcome::PaymentRequired(requirements)),

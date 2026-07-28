@@ -381,6 +381,47 @@ pub(crate) fn model_status(key: &str) -> crate::manifest::Status {
         .unwrap_or(crate::manifest::Status::Planned)
 }
 
+/// A user-facing refusal when a model's worker isn't published yet
+/// (`status: planned`), else `None`. Checked **before** any `docker` call **and**
+/// before an x402 quote, so a planned model never runs, never quotes and never
+/// locks an escrow — the catalog declares the truth and the executor must ask.
+/// This is the runtime gate that replaces the raw `docker: ... denied` a user
+/// used to see; it keeps holding for any future catalog entry added before its
+/// image exists (`sync-manifest-status.py` flips it to `available` when the
+/// image publishes, and the same path then runs for real).
+pub(crate) fn unavailable_reason(key: &str) -> Option<String> {
+    if model_status(key).is_available() {
+        return None;
+    }
+    Some(format!(
+        "'{}' has no published worker on the network yet — nothing was run or charged. \
+         It becomes runnable once its image is published.",
+        canonical_key(key)
+    ))
+}
+
+/// Turn a raw `docker run` failure into a readable line — a registry error
+/// (`denied`, 404, `manifest unknown`, `not found`) means the image isn't
+/// pullable, which for our workers means it isn't published yet. Anything else
+/// passes through trimmed, so we never leak a wall of Docker stderr.
+pub(crate) fn worker_start_error(stderr: &[u8]) -> String {
+    let raw = String::from_utf8_lossy(stderr);
+    let low = raw.to_ascii_lowercase();
+    if low.contains("denied")
+        || low.contains("not found")
+        || low.contains("manifest unknown")
+        || low.contains("unable to find image")
+        || low.contains("no such image")
+    {
+        return "the worker image isn't published on the network yet — nothing was run or \
+                charged. Try again once it's available."
+            .to_string();
+    }
+    let trimmed = raw.trim();
+    // Keep it to the first line; Docker stderr can be many lines of noise.
+    trimmed.lines().next().unwrap_or(trimmed).to_string()
+}
+
 /// Whether a **published worker actually serves this model today** (vs
 /// `planned` — announced in the catalog, but `serve_endpoint` reports pending
 /// until a real worker exists). Derived from the routing so it can never drift
@@ -1765,6 +1806,12 @@ async fn get_quote(
     State(s): State<Shared>,
     Query(q): Query<QuoteQuery>,
 ) -> Json<serde_json::Value> {
+    // Never quote a model that can't run — quoting a `planned` model would let the
+    // consumer fund an escrow for something that will only fail, locking their
+    // funds until the deadline. Refuse before the quote (mission item 2).
+    if let Some(reason) = unavailable_reason(&q.key) {
+        return err(reason);
+    }
     let target = match q.to.filter(|t| !t.is_empty()) {
         Some(t) => Some(t),
         None => discover_endpoint_providers(&s, None, &q.key).await.1,
@@ -2802,11 +2849,7 @@ async fn ensure_ollama(model: &str) -> anyhow::Result<bool> {
             image.as_str(),
         ]);
         let out = docker(&args).await?;
-        anyhow::ensure!(
-            out.status.success(),
-            "worker start failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+        anyhow::ensure!(out.status.success(), "{}", worker_start_error(&out.stderr));
         // Wait for the model server to accept connections. A per-request
         // timeout keeps a hung upstream from stalling the poll loop.
         let client = reqwest::Client::builder()
@@ -3126,6 +3169,12 @@ pub(crate) async fn serve_endpoint(
 ) -> serde_json::Value {
     // Accept legacy keys (e.g. `whisper-ep`) but route by the canonical one.
     let key = canonical_key(key);
+    // The catalog declares whether a worker exists (`status`). Refuse a `planned`
+    // model here, before any `docker run`, instead of leaking a raw registry
+    // error — the executor asks the catalog for the truth (the bug this fixes).
+    if let Some(reason) = unavailable_reason(key) {
+        return json!({ "error": reason });
+    }
     let audio_b64 = audio_b64.filter(|a| !a.is_empty());
     if prompt.trim().is_empty() && audio_b64.is_none() {
         return json!({ "error": "prompt is required" });
@@ -3396,11 +3445,7 @@ async fn run_whisper_worker(audio: &[u8]) -> anyhow::Result<serde_json::Value> {
                 image.as_str(),
             ]);
             let out = docker(&args).await?;
-            anyhow::ensure!(
-                out.status.success(),
-                "worker start failed: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
+            anyhow::ensure!(out.status.success(), "{}", worker_start_error(&out.stderr));
             // First boot downloads the model — wait generously, bounded polls.
             let client = reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(5))
@@ -3508,11 +3553,7 @@ async fn run_tts_worker(prompt: &str) -> anyhow::Result<serde_json::Value> {
                 image.as_str(),
             ]);
             let out = docker(&args).await?;
-            anyhow::ensure!(
-                out.status.success(),
-                "worker start failed: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
+            anyhow::ensure!(out.status.success(), "{}", worker_start_error(&out.stderr));
             let client = reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(5))
                 .build()
@@ -3620,11 +3661,7 @@ async fn run_image_worker(
                 image.as_str(),
             ]);
             let out = docker(&args).await?;
-            anyhow::ensure!(
-                out.status.success(),
-                "worker start failed: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
+            anyhow::ensure!(out.status.success(), "{}", worker_start_error(&out.stderr));
             // Model load on first boot is slow — wait generously, but bound
             // each poll so a hung upstream can't stall the loop.
             let client = reqwest::Client::builder()
@@ -3735,11 +3772,7 @@ async fn run_video_worker(worker_image: &str, prompt: &str) -> anyhow::Result<se
                 image.as_str(),
             ]);
             let out = docker(&args).await?;
-            anyhow::ensure!(
-                out.status.success(),
-                "worker start failed: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
+            anyhow::ensure!(out.status.success(), "{}", worker_start_error(&out.stderr));
             let client = reqwest::Client::new();
             for _ in 0..150 {
                 if client
@@ -3941,6 +3974,57 @@ mod tests {
         // A removed closed brand is gone (not silently aliased to a stand-in).
         assert!(catalog_entry("nano-banana").is_none());
         assert_eq!(canonical_key("nano-banana"), "nano-banana");
+    }
+
+    #[test]
+    fn planned_models_are_gated_available_are_not() {
+        use super::unavailable_reason;
+        // chatterbox → worker-tts, declared `planned` (image not published) → gated
+        // with a user-facing reason, so the executor never reaches `docker run`.
+        let reason = unavailable_reason("chatterbox").expect("planned model must be gated");
+        assert!(reason.contains("no published worker"), "got: {reason}");
+        assert!(
+            reason.contains("nothing was run or charged"),
+            "got: {reason}"
+        );
+        // Available models (published third-party images) are NOT gated.
+        assert!(unavailable_reason("whisper").is_none());
+        assert!(unavailable_reason("qwen3").is_none());
+    }
+
+    #[tokio::test]
+    async fn planned_model_is_refused_before_docker() {
+        use super::serve_endpoint;
+        // The executor gate: a `planned` model returns the explanatory refusal
+        // and never touches Docker (the gate is the first thing serve_endpoint
+        // does, before any container call).
+        let out = serve_endpoint("chatterbox", "hello", None).await;
+        let err = out.get("error").and_then(|e| e.as_str()).unwrap_or("");
+        assert!(err.contains("no published worker"), "got: {err}");
+        // No raw Docker stderr leaked.
+        assert!(
+            !err.contains("docker") && !err.contains("denied"),
+            "leaked: {err}"
+        );
+    }
+
+    #[test]
+    fn worker_start_error_humanizes_registry_denials() {
+        use super::worker_start_error;
+        for raw in [
+            &b"docker: error from registry: denied"[..],
+            b"Unable to find image 'ghcr.io/x/worker-tts:latest' locally",
+            b"manifest unknown",
+            b"pull access denied, repository does not exist or may require authorization",
+        ] {
+            let msg = worker_start_error(raw);
+            assert!(msg.contains("isn't published"), "raw {:?} -> {msg}", raw);
+        }
+        // A non-registry failure passes through as its first line only (no noise).
+        assert_eq!(
+            worker_start_error(b"container exited with code 137\nOOM killed\n..."),
+            "container exited with code 137"
+        );
     }
 
     #[test]
