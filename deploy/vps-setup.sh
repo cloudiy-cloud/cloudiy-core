@@ -12,6 +12,13 @@
 #   sudo CF_TUNNEL_TOKEN="<token from the Cloudflare dashboard>" bash vps-setup.sh
 #   # to reproduce an existing Directory ID (e.g. rebuilding the box), pass its key:
 #   sudo CLOUDIY_DIRECTORY_KEY="<64 hex chars>" bash vps-setup.sh
+#   # to serve the gateway through a tunnel, list the public origins it answers under:
+#   sudo CLOUDIY_ALLOWED_ORIGIN="https://gateway.example.com,https://app.example.com" bash vps-setup.sh
+#
+# Without CLOUDIY_ALLOWED_ORIGIN the gateway stays loopback-only and returns 403
+# to every request arriving through a tunnel (cloudflared preserves the original,
+# non-loopback Host). The directory is unaffected — it is pure P2P and never
+# speaks HTTP.
 set -euo pipefail
 
 BIN=/usr/local/bin/cloudiy
@@ -94,7 +101,10 @@ systemctl daemon-reload
 
 # ---- 4. start the directory, capture its stable Directory ID -------------
 log "starting directory"
-systemctl enable --now cloudiy-directory
+# restart, not just enable --now: on a re-run with a different
+# CLOUDIY_DIRECTORY_KEY the unit is already up and would keep the old identity.
+systemctl enable cloudiy-directory
+systemctl restart cloudiy-directory
 DIR_ID=""
 for _ in $(seq 1 30); do
   DIR_ID=$(journalctl -u cloudiy-directory -o cat --no-pager 2>/dev/null \
@@ -105,9 +115,27 @@ done
 [ -n "$DIR_ID" ] || { echo "!! could not read Directory ID — check: journalctl -u cloudiy-directory" >&2; exit 1; }
 
 # ---- 5. point the gateway at that directory, start it -------------------
+# Public origins the gateway answers under. Same precedence as the directory
+# key: operator-supplied wins, otherwise keep what a previous run provisioned,
+# otherwise none (loopback-only).
+GW_ENV=/etc/cloudiy/gateway.env
+if [ -n "${CLOUDIY_ALLOWED_ORIGIN:-}" ]; then
+  ALLOWED="$CLOUDIY_ALLOWED_ORIGIN"
+elif [ -f "$GW_ENV" ] && grep -q '^CLOUDIY_ALLOWED_ORIGIN=' "$GW_ENV"; then
+  ALLOWED="$(grep '^CLOUDIY_ALLOWED_ORIGIN=' "$GW_ENV" | head -1 | cut -d= -f2-)"
+else
+  ALLOWED=""
+fi
+
 log "starting gateway (directory=$DIR_ID)"
-printf 'CLOUDIY_DIRECTORY=%s\nRUST_LOG=info\n' "$DIR_ID" > /etc/cloudiy/gateway.env
-systemctl enable --now cloudiy-gateway
+{
+  printf 'CLOUDIY_DIRECTORY=%s\nRUST_LOG=info\n' "$DIR_ID"
+  if [ -n "$ALLOWED" ]; then printf 'CLOUDIY_ALLOWED_ORIGIN=%s\n' "$ALLOWED"; fi
+} > "$GW_ENV"
+# enable --now does NOT restart an already-running unit, so a re-run (adding the
+# tunnel token or the allowed origins) would otherwise keep the stale env.
+systemctl enable cloudiy-gateway
+systemctl restart cloudiy-gateway
 
 # ---- 6. cloudflared (optional) -----------------------------------------
 if [ -n "${CF_TUNNEL_TOKEN:-}" ]; then
@@ -128,6 +156,7 @@ cat <<SUMMARY
 
   Directory ID:  $DIR_ID
   Gateway:       http://$GATEWAY_BIND   (expose via Cloudflare Tunnel)
+  Allowed origins: ${ALLOWED:-<none — loopback only>}
 
   Status:   systemctl status cloudiy-directory cloudiy-gateway
   Logs:     journalctl -u cloudiy-directory -f
@@ -145,6 +174,10 @@ cat <<SUMMARY
       Public hostname:  gateway.<your-domain>  →  http://localhost:4600
       Copy the token, then:  sudo cloudflared service install <TOKEN>
       (or re-run this script with CF_TUNNEL_TOKEN=<TOKEN>).
+      Then re-run with the public origins, or the tunnel gets 403 on every
+      request (the gateway only trusts loopback until it is told otherwise):
+        sudo CLOUDIY_ALLOWED_ORIGIN="https://gateway.<your-domain>,<web-app-url>" bash vps-setup.sh
+      Verify:  curl https://gateway.<your-domain>/api/id
    2. Bake the Directory ID into releases for zero-config discovery:
       set repo secret / build env  CLOUDIY_DEFAULT_DIRECTORY=$DIR_ID
    3. Test discovery:
