@@ -3971,12 +3971,16 @@ console.log(await r.json());`,
                 el.appendChild(empty);
             }
 
-            // Network volumes are deliberately NOT a rentable catalog yet: the
-            // per-GB sizing / provisioning flow isn't defined, so we show nothing
-            // rather than placeholder listings.
+            // No storage catalog on purpose: buying GB was a fabricated listing
+            // (it just bumped a localStorage counter, provisioned nothing). Explain
+            // the real model instead of leaving a silent gap. The future storage UI
+            // is "point at your own store", not "buy GB" — hinted, not promised.
             const vol = document.createElement('div');
-            vol.className = 'mt-5 text-[11px] text-zinc-400 leading-relaxed border-t border-zinc-800/70 pt-3';
-            vol.innerHTML = '<i class="fa-solid fa-hard-drive mr-1.5"></i>Network volumes (sized, portable storage) are coming: the per-GB provisioning flow is still being defined, so nothing is listed here yet.';
+            vol.className = 'mt-5 border-t border-zinc-800/70 pt-3';
+            vol.innerHTML = `
+                <div class="text-[11px] tracking-widest text-zinc-400 mb-1"><i class="fa-solid fa-hard-drive text-[#ccff33] mr-1.5"></i>STORAGE</div>
+                <p class="text-[11px] text-zinc-400 leading-relaxed">There's nothing to buy here — a volume isn't sold by the GB. Your VM's volume is persistent and lives on the provider that runs your workload (or on an external store when the operator points it there); its size is whatever that node reports, shown in <span class="text-zinc-300">My Virtual Machine</span>.</p>
+                <p class="text-[10px] text-zinc-500 leading-relaxed mt-1.5">On the roadmap: choose your own store — your S3, a NAS, or a decentralized backend — with the volume encrypted by your wallet key, so no store is a point of trust. Not available yet.</p>`;
             el.appendChild(vol);
         }
 
