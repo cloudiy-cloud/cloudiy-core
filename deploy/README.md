@@ -26,10 +26,21 @@ Oracle Free Tier VM (Ampere/AMD, US$0)
 
 Cost: **US$0** (Oracle Free Tier + Cloudflare Free). Only the domain is paid (yearly).
 
-## 1. Provision the VM (Oracle Cloud Free Tier)
+## 1. Provision the VM
 
-- Create an **Always Free** compute instance — Ubuntu 22.04, either **Ampere A1
-  (arm64)** or the **AMD micro (amd64)**. Both have prebuilt cloudiy binaries.
+Any KVM VM with systemd works — Oracle Cloud Free Tier (US$0) is the reference,
+but a ~US$20/year KVM VPS is the same procedure. What matters:
+
+- **Pick the newest Ubuntu LTS the provider offers (24.04 or later).** Not a
+  cosmetic choice: the published binaries are `*-unknown-linux-gnu`, built on
+  `ubuntu-latest`, so they need a **glibc at least as new as that runner's**.
+  Ubuntu 22.04 (glibc 2.35), Debian 12 (2.36) and AlmaLinux/Rocky 9 (2.34) are
+  all older than the current runner and will fail at exec with a
+  `GLIBC_x.yz not found` error. Debian 13 and AlmaLinux/Rocky 10 are new enough.
+- **1 GB RAM is plenty.** The directory and the gateway are two mostly-idle
+  Rust processes; the directory's own memory cap is ~10 MiB of announcements.
+  Do not size this box to also be a *provider* — see the note in §5.
+- Either **arm64** or **amd64**; both have prebuilt binaries.
 - **No inbound ports needed** (Cloudflare Tunnel is outbound-only). Keep the
   security list closed except SSH.
 

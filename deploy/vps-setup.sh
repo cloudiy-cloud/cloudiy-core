@@ -32,7 +32,18 @@ log() { echo "==> $*"; }
 # ---- 1. install the cloudiy binary (no Rust needed) ----------------------
 log "installing cloudiy to /usr/local/bin"
 CLOUDIY_INSTALL_DIR=/usr/local/bin sh -c 'curl -fsSL https://cloudiy.cloud/install.sh | sh'
-"$BIN" --version
+# The published binaries are dynamically linked against glibc and built on
+# ubuntu-latest, so they refuse to start on a host whose glibc is older than the
+# build runner's. That failure otherwise surfaces as a bare loader error.
+if ! "$BIN" --version; then
+  echo >&2
+  echo "!! the cloudiy binary would not run on this host." >&2
+  echo "   If the error above mentions GLIBC, this distro is too old for the" >&2
+  echo "   published build. Reinstall the VM with a newer one (Ubuntu 24.04+," >&2
+  echo "   Debian 13+, AlmaLinux/Rocky 10+) and re-run this script." >&2
+  echo "   Host glibc: $(ldd --version 2>/dev/null | head -1)" >&2
+  exit 1
+fi
 
 # ---- 2. dedicated user + persistent home (holds directory.key!) ----------
 if ! id -u cloudiy >/dev/null 2>&1; then
