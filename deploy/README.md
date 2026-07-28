@@ -1,11 +1,17 @@
 # Cloudiy infra — directory + gateway on one VPS
 
+> **Running the gateway on your own machine?** This guide is the **hosted** model
+> — a public gateway on a VPS behind a Cloudflare Tunnel. To keep the gateway
+> alive on your **own** desktop/laptop (per-user, loopback-only, no tunnel) as a
+> background service that survives closing the terminal, see
+> [`gateway/README.md`](gateway/README.md).
+
 Two always-on services make the network usable beyond direct-dial-by-Node-ID:
 
 - **Directory** (`cloudiy directory`) — the discovery registry. Providers announce
   to it; consumers discover through it. Pure P2P (iroh), reachable by its
   **Directory ID** from anywhere — no public IP, DNS or open ports.
-- **Gateway** (`cloudiy os`) — the browser↔P2P bridge. Serves `/api/*` (HTTP/WS)
+- **Gateway** (`cloudiy gateway`) — the browser↔P2P bridge. Serves `/api/*` (HTTP/WS)
   so a **no-install** consumer can use CloudiyOS from a browser. Needs a public
   **HTTPS** URL, which Cloudflare Tunnel provides.
 
