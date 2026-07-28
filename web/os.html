@@ -2052,7 +2052,7 @@
             const tabs = body.querySelector('#store-tabs');
             if (hubTab === 'templates') {
                 // Templates filter by maintainer tier, not by category.
-                tabs.className = 'flex gap-x-2 mb-4 overflow-x-auto';
+                tabs.className = 'flex flex-wrap gap-2 mb-4';
                 TPL_TIERS.forEach(t => {
                     const b = document.createElement('button');
                     b.className = storeTier === t.key
@@ -2072,7 +2072,7 @@
                 if (rl) rl.onclick = () => openModels();
             } else {
                 // Same chip-style filter menu as Templates, just filtering by category.
-                tabs.className = 'flex gap-x-2 mb-4 overflow-x-auto';
+                tabs.className = 'flex flex-wrap gap-2 mb-4';
                 [{ key: 'all', name: 'All' }, ...APP_CATS].forEach(c => {
                     const b = document.createElement('button');
                     b.className = storeCat === c.key
@@ -2154,7 +2154,7 @@
                         <option value="size">Cheapest first</option>
                     </select>
                 </div>
-                <div id="mdl-tabs" class="flex gap-x-2 mb-4 overflow-x-auto"></div>
+                <div id="mdl-tabs" class="flex flex-wrap gap-2 mb-4"></div>
                 <div id="mdl-note" class="hidden mb-4 bg-zinc-950 border border-[#ccff33]/30 rounded-2xl p-3 text-[11px] text-zinc-300 leading-relaxed"></div>
                 <div id="mdl-grid" class="grid grid-cols-2 gap-3"></div>
                 <div id="mdl-empty" class="hidden text-center text-sm text-zinc-400 py-10">Nothing matches your search.</div>`;
@@ -2491,11 +2491,11 @@
 
                         ${durations ? `
                         <label class="text-xs text-zinc-400 block mb-1.5">Duration <span class="text-zinc-400">in seconds</span></label>
-                        <div id="ep-durations" class="flex gap-x-2 mb-4"></div>` : ''}
+                        <div id="ep-durations" class="flex flex-wrap gap-2 mb-4"></div>` : ''}
 
                         ${sizes ? `
                         <label class="text-xs text-zinc-400 block mb-1.5">Size <span class="text-zinc-400">pixels</span></label>
-                        <div id="ep-sizes" class="flex gap-x-2 mb-4"></div>` : ''}
+                        <div id="ep-sizes" class="flex flex-wrap gap-2 mb-4"></div>` : ''}
 
                         ${isI2 ? `
                         <label class="text-xs text-zinc-400 block mb-1.5">${ep.task === 'speech-to-text' ? 'Audio' : 'Image'} <span class="text-zinc-400">${ep.task === 'speech-to-text' ? 'file to transcribe' : 'reference to animate'}</span></label>
@@ -3870,7 +3870,7 @@ console.log(await r.json());`,
         function renderHardware(body) {
             const hourly = VM.parts.reduce((s, k) => s + (partOf(k)?.price || 0), 0);
             body.innerHTML = `
-                <div class="flex gap-x-2 mb-4">
+                <div class="flex flex-wrap gap-2 mb-4 items-center">
                     <button id="hw-tab-rent" class="px-4 py-2 rounded-xl text-sm font-medium"></button>
                     <button id="hw-tab-offer" class="px-4 py-2 rounded-xl text-sm font-medium"></button>
                     <div class="ml-auto text-right">
