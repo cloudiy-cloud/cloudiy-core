@@ -24,9 +24,28 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-if command -v cloudiy >/dev/null 2>&1; then CLOUDIY=cloudiy
-elif [ -x "./target/release/cloudiy" ]; then CLOUDIY="./target/release/cloudiy"
-else echo "cloudiy not found. Build it:  cargo build --release -p cloudiy"; exit 1; fi
+# Pick a cloudiy binary that can actually do what this script needs. THIS REPO'S
+# build is tried first: the script is run from a checkout to exercise this code,
+# and whatever is installed on PATH is usually an older release. The test is a
+# capability, not a version number — --allowed-origin is the flag that matters
+# here, and without it the gateway 403s behind the tunnel this script creates.
+CLOUDIY=""; STALE=""
+for c in "./target/release/cloudiy" "$(command -v cloudiy 2>/dev/null || true)"; do
+  { [ -n "$c" ] && [ -x "$c" ]; } || continue
+  if "$c" gateway --help 2>/dev/null | grep -q -- "--allowed-origin"; then CLOUDIY="$c"; break; fi
+  [ -z "$STALE" ] && STALE="$c"
+done
+if [ -z "$CLOUDIY" ]; then
+  if [ -n "$STALE" ]; then
+    echo "$STALE ($("$STALE" --version 2>/dev/null)) has no --allowed-origin, so the" >&2
+    echo "gateway would reject every request coming through the tunnel." >&2
+  else
+    echo "cloudiy not found." >&2
+  fi
+  echo "Build the current code:  cargo build --release -p cloudiy" >&2
+  exit 1
+fi
+echo "-> using $CLOUDIY ($("$CLOUDIY" --version 2>/dev/null))"
 command -v cloudflared >/dev/null 2>&1 || { echo "cloudflared not found. Install it: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/"; exit 1; }
 
 WEB_APP="${WEB_APP:-https://cloudiy-cloud.vercel.app}"
