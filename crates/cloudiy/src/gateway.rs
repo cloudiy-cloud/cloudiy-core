@@ -987,7 +987,15 @@ fn err(msg: impl std::fmt::Display) -> Json<serde_json::Value> {
 // ------------------------------------------------------------------ routes
 
 async fn get_id(State(s): State<Shared>) -> Json<serde_json::Value> {
-    Json(json!({ "id": s.id }))
+    // `id` is unchanged (existing consumers rely on it). `version` is additive so
+    // the UI can warn when this machine's binary lags the published release (the
+    // comparison itself is the frontend's job). `role` is certain, not a guess:
+    // this route only ever runs inside the gateway.
+    Json(json!({
+        "id": s.id,
+        "version": env!("CARGO_PKG_VERSION"),
+        "role": "gateway",
+    }))
 }
 
 // ---- provider model hosting API (My Nodes / App Store) --------------------
