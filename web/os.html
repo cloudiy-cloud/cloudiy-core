@@ -1724,49 +1724,72 @@
             renderMyNodes(body);
         }
 
-        // Empty-state guidance for My Nodes. TWO real commands, run in the
-        // COMPUTER'S terminal (not the browser): `cloudiy share` first because it
-        // is what turns the machine into a provider and creates the node, then the
-        // gateway because without it the browser can't reach the node. When the
-        // gateway is already reachable we only need share.
-        function myNodesEmpty(gatewayUp) {
+        // OS-appropriate one-line installer (only shown when we can't tell that
+        // cloudiy is already present — see state 3 below).
+        function installOneLiner() {
+            const win = /win/i.test(navigator.platform || '') || /Windows/.test(navigator.userAgent || '');
+            return win ? 'irm https://cloudiy.cloud/install.ps1 | iex'
+                       : 'curl -fsSL https://cloudiy.cloud/install.sh | sh';
+        }
+
+        // Empty-state guidance for My Nodes, in three states — because whether to
+        // show the *install* step depends on what we can honestly infer. A web page
+        // can't read the filesystem or process list (a security boundary we don't
+        // work around), but the gateway reports enough:
+        //   2. gateway responds, no provider → cloudiy is PROVEN installed (the
+        //      gateway is the binary), so install would be noise: show only share.
+        //   3. gateway silent → ambiguous (not installed, or installed with the
+        //      gateway stopped); give the full path and mark install skippable.
+        // The install line therefore appears ONLY in state 3.
+        function myNodesEmpty(gatewayUp, lp) {
             const service = `<div class="text-[11px] text-zinc-400 leading-relaxed mt-3 pt-3 border-t border-zinc-800/70"><i class="fa-solid fa-bolt text-[#ccff33] mr-1"></i>Prefer it always-on? Install the gateway as a background service — it starts at login, no terminal to keep open. See <span class="font-mono text-zinc-300">deploy/gateway/</span> (<span class="font-mono text-zinc-300">./gateway-service.sh install</span>).</div>`;
-            const noButton = `<div class="text-[10px] text-zinc-500 leading-relaxed mt-2">There's no one-click button: a web page can't start a process on your computer — that's a browser security boundary, not something to work around. Copy the command${gatewayUp ? '' : 's'} above, or use the service.</div>`;
+            const noButton = n => `<div class="text-[10px] text-zinc-500 leading-relaxed mt-2">There's no one-click button: a web page can't start a process on your computer — that's a browser security boundary, not something to work around. Copy the command${n > 1 ? 's' : ''} above, or use the service.</div>`;
             const intro = '<i class="fa-solid fa-server text-[#ccff33] mr-1.5"></i>My Nodes manages <span class="text-zinc-200">this machine as a provider</span> — it earns by running other people\'s workloads.';
             if (gatewayUp) {
+                // State 2 — gateway (the binary) is running, so cloudiy is
+                // installed; only the provider is missing. No install step.
+                const why = (lp && lp.message)
+                    ? escAttr(lp.message)
+                    : 'The gateway is running here, so cloudiy is installed — this machine just isn\'t offering itself yet.';
                 return `<div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 text-sm text-zinc-400 leading-relaxed">
-                    <div class="mb-2">${intro} The gateway is running here, but this machine isn't offering itself yet.</div>
+                    <div class="mb-2">${intro} ${why}</div>
                     <div class="text-zinc-300 mb-1">In this computer's terminal, register it as a provider:</div>
                     ${cmdBlock(SHARE_CMD)}
                     <div class="text-[11px] text-zinc-400 mt-1">This creates the node and starts serving workloads — reopen this app once it's running.</div>
-                    ${service}${noButton}
+                    ${service}${noButton(1)}
                 </div>`;
             }
+            // State 3 — gateway not reachable: can't tell installed-vs-stopped, so
+            // show the whole path in order and say step 1 is skippable.
             return `<div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 text-sm text-zinc-400 leading-relaxed">
-                <div class="mb-3">${intro} Two commands run on the machine you want to provide with — in <span class="text-zinc-200">its terminal</span>, not here in the browser:</div>
-                <div class="text-zinc-300 mb-1">1. Make this machine a provider (this is what creates the node):</div>
+                <div class="mb-3">${intro} It runs on the machine you want to provide with, in <span class="text-zinc-200">its terminal</span> — not here in the browser. Already have cloudiy? Skip step 1.</div>
+                <div class="text-zinc-300 mb-1">1. Install the cloudiy binary:</div>
+                ${cmdBlock(installOneLiner())}
+                <div class="text-zinc-300 mt-3 mb-1">2. Make this machine a provider (this is what creates the node):</div>
                 ${cmdBlock(SHARE_CMD)}
-                <div class="text-zinc-300 mt-3 mb-1">2. Run the local gateway so this page can reach the node — the browser↔P2P bridge (browsers can't speak QUIC):</div>
+                <div class="text-zinc-300 mt-3 mb-1">3. Run the local gateway so this page can reach the node — the browser↔P2P bridge (browsers can't speak QUIC):</div>
                 ${cmdBlock(GW_CMD)}
-                <div class="text-[11px] text-zinc-400 mt-1">Leave both running, then reopen this app.</div>
-                ${service}${noButton}
+                <div class="text-[11px] text-zinc-400 mt-1">Leave steps 2 and 3 running, then reopen this app. Already installed but nothing shows here? Your gateway is probably stopped — step 3 starts it.</div>
+                ${service}${noButton(3)}
             </div>`;
         }
 
         async function renderMyNodes(body) {
             body.innerHTML = `<div class="text-center text-sm text-zinc-400 py-10"><i class="fa-solid fa-circle-notch fa-spin text-[#ccff33] mr-2"></i>Reading your node…</div>`;
-            // Tell apart "no gateway reachable" (fetch fails / non-200) from
-            // "gateway up, but this machine isn't a provider yet" (reachable, no
-            // node_id). They need different next steps; the old code showed the
-            // same incomplete message for both.
+            // Three states from one fetch: gateway silent (no gateway / stopped),
+            // gateway up but no provider, gateway up + provider running. The
+            // gateway reports `local_provider: { running, message }`; fall back to
+            // node_id for a gateway that doesn't send it yet.
             let node = null, gatewayUp = false;
             try {
                 const r = await fetch('/api/node');
                 gatewayUp = r.ok;
                 if (r.ok) node = await r.json();
             } catch (e) { gatewayUp = false; }
-            if (!node || node.node_id == null) {
-                body.innerHTML = myNodesEmpty(gatewayUp);
+            const lp = node && node.local_provider;
+            const providerRunning = lp ? !!lp.running : !!(node && node.node_id != null);
+            if (!gatewayUp || !providerRunning) {
+                body.innerHTML = myNodesEmpty(gatewayUp, lp);
                 wireCopy(body);
                 return;
             }
