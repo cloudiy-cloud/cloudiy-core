@@ -15,11 +15,12 @@ cleanup() {
 trap cleanup EXIT
 
 echo "==> starting provider (P2P, no HTTP)"
-# CLOUDIY_E2E_SHARE_ARGS: flags extras do provider de teste. O CI passa
-# "--runtime runsc" (gVisor) para exercitar o caminho sandboxed real — desde o
-# P2 do audit de isolamento o provider recusa imagens de consumer sem runtime
-# sandboxed. Rodando localmente sem gVisor (ex.: macOS), o operador decide a
-# própria postura, ex.: CLOUDIY_E2E_SHARE_ARGS="--allow-runc-untrusted".
+# CLOUDIY_E2E_SHARE_ARGS: extra flags for the test provider. CI passes
+# "--runtime runsc" (gVisor) so the e2e exercises the REAL sandboxed path —
+# since P2 of the isolation audit the provider refuses consumer images without
+# a sandboxed runtime. Running locally without gVisor (e.g. macOS), the
+# operator picks their own posture, e.g.
+# CLOUDIY_E2E_SHARE_ARGS="--allow-runc-untrusted".
 # shellcheck disable=SC2086
 RUST_LOG=info "$BIN" share --no-http ${CLOUDIY_E2E_SHARE_ARGS:-} >"$LOG" 2>&1 &
 PROV_PID=$!
@@ -37,8 +38,9 @@ fi
 echo "    provider node: $NODE"
 
 echo "==> info over P2P (dial by node id + one-shot RPC)"
-# grep SEM -q: com pipefail, o -q sai no primeiro match e o SIGPIPE no tee
-# vira falso negativo. Consumir tudo (>/dev/null) mantém o pipe íntegro.
+# grep WITHOUT -q: under pipefail, -q exits on the first match and the SIGPIPE
+# on tee becomes a false negative. Consuming everything (>/dev/null) keeps the
+# pipe intact.
 "$BIN" info --to "$NODE" | tee /dev/stderr | grep "$NODE" >/dev/null \
     || { echo "!! info did not return the node id"; exit 1; }
 echo "    ok"
