@@ -15,15 +15,37 @@
 # Run SHARE=1 to also share THIS machine.  Ctrl+C stops everything.
 #
 # SECURITY: the gateway exposes /api/vm/* and a /api/shell WebSocket. A quick
-# tunnel URL is random but PUBLIC — do not leave it up unattended without the
-# origin/auth hardening noted in crates/cloudiy/src/http.rs. For production use a
-# NAMED cloudflared tunnel + a firewall (see deploy/cloudflared/).
+# tunnel URL is random but PUBLIC. The --allowed-origin list passed below stops
+# an arbitrary *website* from driving this gateway through a visitor's browser,
+# but it is NOT authentication: a request with no Origin header (curl, a script)
+# is allowed by design, so anyone who learns the URL can call these endpoints.
+# Treat the URL as a secret, do not leave this running unattended, and for
+# anything permanent use a NAMED cloudflared tunnel + a firewall.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-if command -v cloudiy >/dev/null 2>&1; then CLOUDIY=cloudiy
-elif [ -x "./target/release/cloudiy" ]; then CLOUDIY="./target/release/cloudiy"
-else echo "cloudiy not found. Build it:  cargo build --release -p cloudiy"; exit 1; fi
+# Pick a cloudiy binary that can actually do what this script needs. THIS REPO'S
+# build is tried first: the script is run from a checkout to exercise this code,
+# and whatever is installed on PATH is usually an older release. The test is a
+# capability, not a version number — --allowed-origin is the flag that matters
+# here, and without it the gateway 403s behind the tunnel this script creates.
+CLOUDIY=""; STALE=""
+for c in "./target/release/cloudiy" "$(command -v cloudiy 2>/dev/null || true)"; do
+  { [ -n "$c" ] && [ -x "$c" ]; } || continue
+  if "$c" gateway --help 2>/dev/null | grep -q -- "--allowed-origin"; then CLOUDIY="$c"; break; fi
+  [ -z "$STALE" ] && STALE="$c"
+done
+if [ -z "$CLOUDIY" ]; then
+  if [ -n "$STALE" ]; then
+    echo "$STALE ($("$STALE" --version 2>/dev/null)) has no --allowed-origin, so the" >&2
+    echo "gateway would reject every request coming through the tunnel." >&2
+  else
+    echo "cloudiy not found." >&2
+  fi
+  echo "Build the current code:  cargo build --release -p cloudiy" >&2
+  exit 1
+fi
+echo "-> using $CLOUDIY ($("$CLOUDIY" --version 2>/dev/null))"
 command -v cloudflared >/dev/null 2>&1 || { echo "cloudflared not found. Install it: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/"; exit 1; }
 
 WEB_APP="${WEB_APP:-https://cloudiy-cloud.vercel.app}"
@@ -49,18 +71,12 @@ done
 if [ -z "$DIRID" ]; then echo "directory failed:"; cat "$LOG/dir.log"; exit 1; fi
 export CLOUDIY_DIRECTORY="$DIRID"
 
-# 2) gateway
-echo "-> gateway (cloudiy gateway)..."
-"$CLOUDIY" gateway --web-dir web > "$LOG/os.log" 2>&1 & OS_PID=$!
-for _ in $(seq 1 20); do grep -q "gateway on" "$LOG/os.log" 2>/dev/null && break; sleep 0.3; done
-
-# 2b) optionally share this machine too
-if [ "${SHARE:-0}" = "1" ]; then
-  echo "-> sharing this machine ($SHARE_CPU vCPU, $SHARE_MEM_MB MB, \$$PRICE/h)..."
-  "$CLOUDIY" share --share-cpu "$SHARE_CPU" --share-memory-mb "$SHARE_MEM_MB" $GPU_ARGS --price-usdc-per-hour "$PRICE" > "$LOG/share.log" 2>&1 & SHARE_PID=$!
-fi
-
-# 3) public HTTPS tunnel
+# 2) public HTTPS tunnel — started BEFORE the gateway on purpose. The gateway
+# has to be told the public origin it will be reached under: without
+# --allowed-origin it stays loopback-only and answers 403 to everything arriving
+# through the tunnel, because cloudflared preserves the non-loopback Host.
+# cloudflared prints its URL as soon as it registers, before anything is
+# listening on 4600, so this ordering costs nothing.
 echo "-> cloudflared tunnel..."
 cloudflared tunnel --url http://127.0.0.1:4600 --no-autoupdate > "$LOG/cf.log" 2>&1 & CF_PID=$!
 PUB=""
@@ -69,6 +85,17 @@ for _ in $(seq 1 40); do
   if [ -n "$PUB" ]; then break; fi; sleep 0.5
 done
 if [ -z "$PUB" ]; then echo "cloudflared failed to get a URL:"; tail "$LOG/cf.log"; exit 1; fi
+
+# 3) gateway, reachable under the tunnel host and drivable by the deployed app
+echo "-> gateway (cloudiy gateway)..."
+"$CLOUDIY" gateway --web-dir web --allowed-origin "$PUB" --allowed-origin "$WEB_APP" > "$LOG/os.log" 2>&1 & OS_PID=$!
+for _ in $(seq 1 20); do grep -q "gateway on" "$LOG/os.log" 2>/dev/null && break; sleep 0.3; done
+
+# 3b) optionally share this machine too
+if [ "${SHARE:-0}" = "1" ]; then
+  echo "-> sharing this machine ($SHARE_CPU vCPU, $SHARE_MEM_MB MB, \$$PRICE/h)..."
+  "$CLOUDIY" share --share-cpu "$SHARE_CPU" --share-memory-mb "$SHARE_MEM_MB" $GPU_ARGS --price-usdc-per-hour "$PRICE" > "$LOG/share.log" 2>&1 & SHARE_PID=$!
+fi
 
 echo
 echo "============================================================"
