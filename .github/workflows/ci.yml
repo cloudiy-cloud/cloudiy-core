@@ -127,6 +127,14 @@ jobs:
     name: E2E (P2P + container job)
     runs-on: ubuntu-latest
     needs: build-and-test
+    # Since RFC-0014 a provider refuses to start without a payout address, so
+    # every step below that runs `cloudiy share` needs one. This is a throwaway
+    # ed25519 public key (seed [1u8; 32]) with no keypair anywhere and nothing
+    # to receive — it exists only to satisfy the address check. It is NOT
+    # `--no-payout`: donate mode reports `solana_pubkey: None`, which would
+    # weaken the x402 402->quote flow the SDK step asserts.
+    env:
+      CLOUDIY_PAYOUT_ADDRESS: AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9
     steps:
       - uses: actions/checkout@v4
 
