@@ -21,7 +21,7 @@ _ = res.SignedBy                  // which node actually computed it
 That's on by default. [Details below.](#result-verification-on-by-default)
 
 ```bash
-go get github.com/cloudiy-cloud/cloudiy/sdk/go
+go get github.com/cloudiy-cloud/cloudiy-core/sdk/go
 ```
 
 ```go
@@ -31,7 +31,7 @@ import (
 	"errors"
 	"fmt"
 
-	cloudiy "github.com/cloudiy-cloud/cloudiy/sdk/go"
+	cloudiy "github.com/cloudiy-cloud/cloudiy-core/sdk/go"
 )
 
 func main() {

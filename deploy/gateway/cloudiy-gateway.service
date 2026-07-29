@@ -20,7 +20,7 @@
 
 [Unit]
 Description=CloudiyOS gateway (browser ↔ P2P bridge, localhost only)
-Documentation=https://github.com/w3-surfer/cloudiy/tree/main/deploy/gateway
+Documentation=https://github.com/cloudiy-cloud/cloudiy-core/tree/main/deploy/gateway
 After=network-online.target
 Wants=network-online.target
 

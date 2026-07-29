@@ -9,15 +9,15 @@ Cloudiy sells Workloads, not GPUs, VMs or Docker. Every other cloud hands you a 
 
 ## Protocol & specification
 Cloudiy is a specification first, a program second — this repo's Rust workspace is ONE reference implementation, not the spec itself. Rendered on the site at /docs.html#protocol.
-- PROTOCOL.md (v0.2 draft): Part I, the design model (§§1–9: design axioms, nouns, resource accounting, workload lifecycle, scheduler, universal API, SDK contract, entitlements/storage, reference-implementation map), and Part II, the normative wire specification (§§10–17: HTTP transport / verb→endpoint map, message schemas, /info node descriptor, x402 payment quote, error taxonomy, frame & size limits, versioning, kernels & capabilities). A second team can build an interoperable node from §§10–17 alone and prove it by passing the conformance suite. https://github.com/w3-surfer/cloudiy/blob/main/PROTOCOL.md
+- PROTOCOL.md (v0.2 draft): Part I, the design model (§§1–9: design axioms, nouns, resource accounting, workload lifecycle, scheduler, universal API, SDK contract, entitlements/storage, reference-implementation map), and Part II, the normative wire specification (§§10–17: HTTP transport / verb→endpoint map, message schemas, /info node descriptor, x402 payment quote, error taxonomy, frame & size limits, versioning, kernels & capabilities). A second team can build an interoperable node from §§10–17 alone and prove it by passing the conformance suite. https://github.com/cloudiy-cloud/cloudiy-core/blob/main/PROTOCOL.md
 - Protocol ≠ implementation: the map in §9 is candid — protocol domain / scheduler / runtime are v0.1, node daemon / wire / SDKs are shipping, settlement is interfaces-only by design, and entitlements + external storage are still planned (RFC-0004).
 - RFCs (docs/rfcs/; RFC-0002 is unused): 0001 Vision & Philosophy · 0003 Discovery & client-side scheduling · 0004 Stateless providers, storage & entitlements · 0005 Scheduling · 0006 Trust-minimized settlement without stake · 0007 Pricing & matching · 0008 Replicated settlement (quorum) · 0009 Persistent volume v2 (client-encrypted snapshots) · 0010 Failure handling (invariant: funds are never locked past the escrow deadline).
-- Conformance: a zero-dependency black-box suite validates ANY implementation against the spec — point it at a node and every check cites the clause it enforces. https://github.com/w3-surfer/cloudiy/tree/main/conformance
+- Conformance: a zero-dependency black-box suite validates ANY implementation against the spec — point it at a node and every check cites the clause it enforces. https://github.com/cloudiy-cloud/cloudiy-core/tree/main/conformance
 
 ## Start here
 - Docs: /docs.html
 - CloudiyOS (browser client): /os.html
-- Source and SDKs: https://github.com/w3-surfer/cloudiy
+- Source and SDKs: https://github.com/cloudiy-cloud/cloudiy-core
 - MCP: run `cloudiy mcp`, or `claude mcp add cloudiy -- cloudiy mcp`
 - Python SDK exposes `as_tool_schema()` so an LLM can call remote compute as a function.
 
@@ -32,7 +32,7 @@ Cloudiy is a specification first, a program second — this repo's Rust workspac
 
 ## Agents: quickstarts and MCP setup
 Rendered on the site at /docs.html#agents — runnable "an agent rents compute" quickstarts plus the MCP setup, mirroring the repo.
-- Setup: `cargo install --git https://github.com/w3-surfer/cloudiy cloudiy`, then register the server in `.mcp.json` (per project) or `~/.claude.json` (Claude Code, all projects); the same JSON block goes in `claude_desktop_config.json` for Claude Desktop. Config: `{"mcpServers":{"cloudiy":{"command":"cloudiy","args":["mcp","--max-spend-usdc","1.0","--read-only"]}}}`.
+- Setup: `cargo install --git https://github.com/cloudiy-cloud/cloudiy-core cloudiy`, then register the server in `.mcp.json` (per project) or `~/.claude.json` (Claude Code, all projects); the same JSON block goes in `claude_desktop_config.json` for Claude Desktop. Config: `{"mcpServers":{"cloudiy":{"command":"cloudiy","args":["mcp","--max-spend-usdc","1.0","--read-only"]}}}`.
 - 8 MCP tools: cloudiy_list_providers, cloudiy_quote, cloudiy_run_job, cloudiy_launch, cloudiy_deploy (read-only) and cloudiy_pay_escrow, cloudiy_release_verified, cloudiy_refund (sign transactions; hidden under --read-only).
 - Typical loop: list_providers -> quote -> pay_escrow -> run_job -> release_verified.
 - SDK quickstarts (Python, JavaScript, Go; Rust is the typed P2P crate): discover -> tool schema -> pay on 402 -> verify signature. All SDKs verify the ed25519 result signature by default and raise instead of returning unverified output (SignatureError in Python/JS/Go, SubmitError::BadSignature in Rust). Payment surfaces as PaymentRequired / PaymentRequiredError / *cloudiy.PaymentRequiredError.

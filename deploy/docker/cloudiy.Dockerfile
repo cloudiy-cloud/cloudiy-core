@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# Runtime image for the Cloudiy node — ghcr.io/w3-surfer/cloudiy.
+# Runtime image for the Cloudiy node — ghcr.io/cloudiy-cloud/cloudiy.
 #
 # It packages the RELEASE binary already built by the release matrix (a glibc
 # / `*-unknown-linux-gnu` build), NOT a from-source compile: the image ships

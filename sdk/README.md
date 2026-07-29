@@ -17,7 +17,7 @@ a runnable "an agent rents compute" quickstart under `examples/`.
 | Rust | [`crates/sdk`](../crates/sdk) (`cloudiy-sdk`) | P2P (iroh QUIC, dial-by-NodeID) | typed API, verifies result signatures |
 | Python | [`sdk/python`](python) (`cloudiy-sdk`) | HTTP | zero deps, **verifies result signatures by default**, `PaymentRequired` exception, agent tool schema |
 | JavaScript | [`sdk/js`](js) (`@cloudiy/sdk`) | HTTP (fetch) | zero deps, Node 18+/browser/edge, **verifies result signatures by default**, agent tool schema |
-| Go | [`sdk/go`](go) (`github.com/cloudiy-cloud/cloudiy/sdk/go`) | HTTP | zero deps (stdlib `crypto/ed25519`), **verifies result signatures by default**, agent tool schema |
+| Go | [`sdk/go`](go) (`github.com/cloudiy-cloud/cloudiy-core/sdk/go`) | HTTP | zero deps (stdlib `crypto/ed25519`), **verifies result signatures by default**, agent tool schema |
 
 ## Result verification (on by default)
 

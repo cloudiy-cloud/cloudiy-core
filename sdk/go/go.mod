@@ -1,3 +1,3 @@
-module github.com/w3-surfer/cloudiy/sdk/go
+module github.com/cloudiy-cloud/cloudiy-core/sdk/go
 
 go 1.21

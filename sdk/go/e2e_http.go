@@ -17,7 +17,7 @@ import (
 	"os"
 	"strings"
 
-	cloudiy "github.com/cloudiy-cloud/cloudiy/sdk/go"
+	cloudiy "github.com/cloudiy-cloud/cloudiy-core/sdk/go"
 )
 
 const (
