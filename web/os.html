@@ -1724,49 +1724,72 @@
             renderMyNodes(body);
         }
 
-        // Empty-state guidance for My Nodes. TWO real commands, run in the
-        // COMPUTER'S terminal (not the browser): `cloudiy share` first because it
-        // is what turns the machine into a provider and creates the node, then the
-        // gateway because without it the browser can't reach the node. When the
-        // gateway is already reachable we only need share.
-        function myNodesEmpty(gatewayUp) {
+        // OS-appropriate one-line installer (only shown when we can't tell that
+        // cloudiy is already present — see state 3 below).
+        function installOneLiner() {
+            const win = /win/i.test(navigator.platform || '') || /Windows/.test(navigator.userAgent || '');
+            return win ? 'irm https://cloudiy.cloud/install.ps1 | iex'
+                       : 'curl -fsSL https://cloudiy.cloud/install.sh | sh';
+        }
+
+        // Empty-state guidance for My Nodes, in three states — because whether to
+        // show the *install* step depends on what we can honestly infer. A web page
+        // can't read the filesystem or process list (a security boundary we don't
+        // work around), but the gateway reports enough:
+        //   2. gateway responds, no provider → cloudiy is PROVEN installed (the
+        //      gateway is the binary), so install would be noise: show only share.
+        //   3. gateway silent → ambiguous (not installed, or installed with the
+        //      gateway stopped); give the full path and mark install skippable.
+        // The install line therefore appears ONLY in state 3.
+        function myNodesEmpty(gatewayUp, lp) {
             const service = `<div class="text-[11px] text-zinc-400 leading-relaxed mt-3 pt-3 border-t border-zinc-800/70"><i class="fa-solid fa-bolt text-[#ccff33] mr-1"></i>Prefer it always-on? Install the gateway as a background service — it starts at login, no terminal to keep open. See <span class="font-mono text-zinc-300">deploy/gateway/</span> (<span class="font-mono text-zinc-300">./gateway-service.sh install</span>).</div>`;
-            const noButton = `<div class="text-[10px] text-zinc-500 leading-relaxed mt-2">There's no one-click button: a web page can't start a process on your computer — that's a browser security boundary, not something to work around. Copy the command${gatewayUp ? '' : 's'} above, or use the service.</div>`;
+            const noButton = n => `<div class="text-[10px] text-zinc-500 leading-relaxed mt-2">There's no one-click button: a web page can't start a process on your computer — that's a browser security boundary, not something to work around. Copy the command${n > 1 ? 's' : ''} above, or use the service.</div>`;
             const intro = '<i class="fa-solid fa-server text-[#ccff33] mr-1.5"></i>My Nodes manages <span class="text-zinc-200">this machine as a provider</span> — it earns by running other people\'s workloads.';
             if (gatewayUp) {
+                // State 2 — gateway (the binary) is running, so cloudiy is
+                // installed; only the provider is missing. No install step.
+                const why = (lp && lp.message)
+                    ? escAttr(lp.message)
+                    : 'The gateway is running here, so cloudiy is installed — this machine just isn\'t offering itself yet.';
                 return `<div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 text-sm text-zinc-400 leading-relaxed">
-                    <div class="mb-2">${intro} The gateway is running here, but this machine isn't offering itself yet.</div>
+                    <div class="mb-2">${intro} ${why}</div>
                     <div class="text-zinc-300 mb-1">In this computer's terminal, register it as a provider:</div>
                     ${cmdBlock(SHARE_CMD)}
                     <div class="text-[11px] text-zinc-400 mt-1">This creates the node and starts serving workloads — reopen this app once it's running.</div>
-                    ${service}${noButton}
+                    ${service}${noButton(1)}
                 </div>`;
             }
+            // State 3 — gateway not reachable: can't tell installed-vs-stopped, so
+            // show the whole path in order and say step 1 is skippable.
             return `<div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-4 text-sm text-zinc-400 leading-relaxed">
-                <div class="mb-3">${intro} Two commands run on the machine you want to provide with — in <span class="text-zinc-200">its terminal</span>, not here in the browser:</div>
-                <div class="text-zinc-300 mb-1">1. Make this machine a provider (this is what creates the node):</div>
+                <div class="mb-3">${intro} It runs on the machine you want to provide with, in <span class="text-zinc-200">its terminal</span> — not here in the browser. Already have cloudiy? Skip step 1.</div>
+                <div class="text-zinc-300 mb-1">1. Install the cloudiy binary:</div>
+                ${cmdBlock(installOneLiner())}
+                <div class="text-zinc-300 mt-3 mb-1">2. Make this machine a provider (this is what creates the node):</div>
                 ${cmdBlock(SHARE_CMD)}
-                <div class="text-zinc-300 mt-3 mb-1">2. Run the local gateway so this page can reach the node — the browser↔P2P bridge (browsers can't speak QUIC):</div>
+                <div class="text-zinc-300 mt-3 mb-1">3. Run the local gateway so this page can reach the node — the browser↔P2P bridge (browsers can't speak QUIC):</div>
                 ${cmdBlock(GW_CMD)}
-                <div class="text-[11px] text-zinc-400 mt-1">Leave both running, then reopen this app.</div>
-                ${service}${noButton}
+                <div class="text-[11px] text-zinc-400 mt-1">Leave steps 2 and 3 running, then reopen this app. Already installed but nothing shows here? Your gateway is probably stopped — step 3 starts it.</div>
+                ${service}${noButton(3)}
             </div>`;
         }
 
         async function renderMyNodes(body) {
             body.innerHTML = `<div class="text-center text-sm text-zinc-400 py-10"><i class="fa-solid fa-circle-notch fa-spin text-[#ccff33] mr-2"></i>Reading your node…</div>`;
-            // Tell apart "no gateway reachable" (fetch fails / non-200) from
-            // "gateway up, but this machine isn't a provider yet" (reachable, no
-            // node_id). They need different next steps; the old code showed the
-            // same incomplete message for both.
+            // Three states from one fetch: gateway silent (no gateway / stopped),
+            // gateway up but no provider, gateway up + provider running. The
+            // gateway reports `local_provider: { running, message }`; fall back to
+            // node_id for a gateway that doesn't send it yet.
             let node = null, gatewayUp = false;
             try {
                 const r = await fetch('/api/node');
                 gatewayUp = r.ok;
                 if (r.ok) node = await r.json();
             } catch (e) { gatewayUp = false; }
-            if (!node || node.node_id == null) {
-                body.innerHTML = myNodesEmpty(gatewayUp);
+            const lp = node && node.local_provider;
+            const providerRunning = lp ? !!lp.running : !!(node && node.node_id != null);
+            if (!gatewayUp || !providerRunning) {
+                body.innerHTML = myNodesEmpty(gatewayUp, lp);
                 wireCopy(body);
                 return;
             }
@@ -1778,10 +1801,11 @@
                     </div>
                     <div class="flex-1 min-w-0">
                         <div class="font-display text-xl truncate">My Nodes</div>
-                        <div class="text-xs text-zinc-400 font-mono truncate">node ${(node.node_id || '').slice(0, 20)}…</div>
+                        <div class="text-xs text-zinc-400 font-mono truncate">node ${(node.node_id || '').slice(0, 20)}…<span id="mn-version"></span></div>
                     </div>
                     <span class="px-3 py-1 rounded-full bg-[#ccff33]/10 border border-[#ccff33]/40 text-[#ccff33] text-[11px] font-semibold shrink-0"><i class="fa-solid fa-circle text-[7px] mr-1.5 align-middle"></i>Online</span>
                 </div>
+                <div id="mn-update" class="hidden bg-amber-500/10 border border-amber-500/40 rounded-2xl px-4 py-2.5 text-[11px] text-amber-300/90 leading-relaxed mb-4"></div>
 
                 <div class="grid grid-cols-3 gap-2 mb-5">
                     <div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-3">
@@ -1861,6 +1885,39 @@
             };
 
             renderHostGrid(body.querySelector('#mn-grid'));
+            myNodesVersionCheck(body);
+        }
+
+        // Best-effort gateway version + update notice. Reads the binary version
+        // from /api/id — a field the gateway is adding — and warns when it is
+        // behind the latest published release. Fully inert until the field ships:
+        // no version, no display, nothing invented. Confirm the field name /
+        // whether the gateway itself reports "behind" in HANDOFF.
+        const DIST_REPO = 'cloudiy-cloud/cloudiy-dist';
+        function cmpVer(a, b) {
+            const pa = String(a).replace(/^v/i, '').split(/[.+-]/);
+            const pb = String(b).replace(/^v/i, '').split(/[.+-]/);
+            for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+                const x = parseInt(pa[i] || '0', 10), y = parseInt(pb[i] || '0', 10);
+                if (isNaN(x) || isNaN(y)) return 0; // non-numeric: don't guess
+                if (x !== y) return x < y ? -1 : 1;
+            }
+            return 0;
+        }
+        async function myNodesVersionCheck(root) {
+            let installed = '';
+            try { const id = await (await fetch('/api/id')).json(); installed = (id && id.version) || ''; } catch (e) {}
+            if (!installed || !root.isConnected) return; // field not exposed yet
+            const vEl = root.querySelector('#mn-version');
+            if (vEl) vEl.textContent = ' · ' + installed;
+            let latest = '';
+            try { const rel = await (await fetch('https://api.github.com/repos/' + DIST_REPO + '/releases/latest')).json(); latest = (rel && rel.tag_name) || ''; } catch (e) {}
+            if (!latest || cmpVer(installed, latest) >= 0 || !root.isConnected) return;
+            const up = root.querySelector('#mn-update');
+            if (up) {
+                up.innerHTML = `<i class="fa-solid fa-arrow-up mr-1"></i>A newer gateway is available: <span class="text-amber-200 font-mono">${escAttr(latest)}</span> (you have <span class="font-mono">${escAttr(installed)}</span>). Update: <span class="font-mono text-amber-200">${escAttr(installOneLiner())}</span>`;
+                up.classList.remove('hidden');
+            }
         }
 
         // Reusable install/uninstall grid — used by My Nodes and the App Store
@@ -1995,7 +2052,7 @@
             const tabs = body.querySelector('#store-tabs');
             if (hubTab === 'templates') {
                 // Templates filter by maintainer tier, not by category.
-                tabs.className = 'flex gap-x-2 mb-4 overflow-x-auto';
+                tabs.className = 'flex flex-wrap gap-2 mb-4';
                 TPL_TIERS.forEach(t => {
                     const b = document.createElement('button');
                     b.className = storeTier === t.key
@@ -2015,7 +2072,7 @@
                 if (rl) rl.onclick = () => openModels();
             } else {
                 // Same chip-style filter menu as Templates, just filtering by category.
-                tabs.className = 'flex gap-x-2 mb-4 overflow-x-auto';
+                tabs.className = 'flex flex-wrap gap-2 mb-4';
                 [{ key: 'all', name: 'All' }, ...APP_CATS].forEach(c => {
                     const b = document.createElement('button');
                     b.className = storeCat === c.key
@@ -2097,7 +2154,7 @@
                         <option value="size">Cheapest first</option>
                     </select>
                 </div>
-                <div id="mdl-tabs" class="flex gap-x-2 mb-4 overflow-x-auto"></div>
+                <div id="mdl-tabs" class="flex flex-wrap gap-2 mb-4"></div>
                 <div id="mdl-note" class="hidden mb-4 bg-zinc-950 border border-[#ccff33]/30 rounded-2xl p-3 text-[11px] text-zinc-300 leading-relaxed"></div>
                 <div id="mdl-grid" class="grid grid-cols-2 gap-3"></div>
                 <div id="mdl-empty" class="hidden text-center text-sm text-zinc-400 py-10">Nothing matches your search.</div>`;
@@ -2434,11 +2491,11 @@
 
                         ${durations ? `
                         <label class="text-xs text-zinc-400 block mb-1.5">Duration <span class="text-zinc-400">in seconds</span></label>
-                        <div id="ep-durations" class="flex gap-x-2 mb-4"></div>` : ''}
+                        <div id="ep-durations" class="flex flex-wrap gap-2 mb-4"></div>` : ''}
 
                         ${sizes ? `
                         <label class="text-xs text-zinc-400 block mb-1.5">Size <span class="text-zinc-400">pixels</span></label>
-                        <div id="ep-sizes" class="flex gap-x-2 mb-4"></div>` : ''}
+                        <div id="ep-sizes" class="flex flex-wrap gap-2 mb-4"></div>` : ''}
 
                         ${isI2 ? `
                         <label class="text-xs text-zinc-400 block mb-1.5">${ep.task === 'speech-to-text' ? 'Audio' : 'Image'} <span class="text-zinc-400">${ep.task === 'speech-to-text' ? 'file to transcribe' : 'reference to animate'}</span></label>
@@ -3813,7 +3870,7 @@ console.log(await r.json());`,
         function renderHardware(body) {
             const hourly = VM.parts.reduce((s, k) => s + (partOf(k)?.price || 0), 0);
             body.innerHTML = `
-                <div class="flex gap-x-2 mb-4">
+                <div class="flex flex-wrap gap-2 mb-4 items-center">
                     <button id="hw-tab-rent" class="px-4 py-2 rounded-xl text-sm font-medium"></button>
                     <button id="hw-tab-offer" class="px-4 py-2 rounded-xl text-sm font-medium"></button>
                     <div class="ml-auto text-right">
@@ -3914,12 +3971,16 @@ console.log(await r.json());`,
                 el.appendChild(empty);
             }
 
-            // Network volumes are deliberately NOT a rentable catalog yet: the
-            // per-GB sizing / provisioning flow isn't defined, so we show nothing
-            // rather than placeholder listings.
+            // No storage catalog on purpose: buying GB was a fabricated listing
+            // (it just bumped a localStorage counter, provisioned nothing). Explain
+            // the real model instead of leaving a silent gap. The future storage UI
+            // is "point at your own store", not "buy GB" — hinted, not promised.
             const vol = document.createElement('div');
-            vol.className = 'mt-5 text-[11px] text-zinc-400 leading-relaxed border-t border-zinc-800/70 pt-3';
-            vol.innerHTML = '<i class="fa-solid fa-hard-drive mr-1.5"></i>Network volumes (sized, portable storage) are coming: the per-GB provisioning flow is still being defined, so nothing is listed here yet.';
+            vol.className = 'mt-5 border-t border-zinc-800/70 pt-3';
+            vol.innerHTML = `
+                <div class="text-[11px] tracking-widest text-zinc-400 mb-1"><i class="fa-solid fa-hard-drive text-[#ccff33] mr-1.5"></i>STORAGE</div>
+                <p class="text-[11px] text-zinc-400 leading-relaxed">There's nothing to buy here — a volume isn't sold by the GB. Your VM's volume is persistent and lives on the provider that runs your workload (or on an external store when the operator points it there); its size is whatever that node reports, shown in <span class="text-zinc-300">My Virtual Machine</span>.</p>
+                <p class="text-[10px] text-zinc-500 leading-relaxed mt-1.5">On the roadmap: choose your own store — your S3, a NAS, or a decentralized backend — with the volume encrypted by your wallet key, so no store is a point of trust. Not available yet.</p>`;
             el.appendChild(vol);
         }
 
