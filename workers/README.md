@@ -1,22 +1,29 @@
-# Cloudiy GPU Workers
+# Cloudiy Workers
 
-Two container images provide the actual GPU compute the Cloudiy gateway drives:
+This directory holds every worker image **this repository can build**. Four of
+them, no more — the catalog in `crates/cloudiy/manifests/` announces many other
+`ghcr.io/cloudiy-cloud/worker-*` images that have no recipe here yet; those
+manifests carry `status: planned` and the executor refuses them before quoting
+or charging (see `unavailable_reason` in `gateway.rs`).
 
-| Image | Port | API | Purpose |
-|-------|------|-----|---------|
-| `ghcr.io/cloudiy/worker-sdxl:latest` | 7860 | `/sdapi/v1/txt2img`, `/sdapi/v1/img2img` | Stable Diffusion image generation (AUTOMATIC1111 webui, API-only) |
-| `ghcr.io/cloudiy/worker-ltx:latest` | 7861 | `POST /generate` → writes `<id>.mp4` to `/out` | LTX-Video text-to-video |
-| `onerahmet/openai-whisper-asr-webservice` | 9000→9977 | `POST /asr` (multipart `audio_file`) | Speech-to-text for `whisper-ep`. **Public image, CPU — real today** (like the Ollama text worker); the playground uploads a file as `audio_b64`. Model size is env-selectable — `CLOUDIY_WHISPER_MODEL=tiny\|base\|small\|medium\|large-v3` (default `base`); a larger model transcribes more accurately but wants more RAM and a bigger first-run download. Changing it recreates the worker on the next call. |
-| `ghcr.io/cloudiy/worker-tts:latest` | 8000→9978 | `POST /tts {"text"}` → `{"wav_b64"}` | Piper text-to-speech for `chatterbox` (CPU). Buildable from `workers/tts` — publish it and the endpoint serves for real. |
-| `ghcr.io/cloudiy/worker-audio:latest` | — | (text-to-audio) | **Not built yet** — audio *generation* (`stable-audio`) still awaits a worker; the endpoint reports this honestly. |
+| Image | Host | Port | API | State |
+|-------|------|------|-----|-------|
+| `ghcr.io/cloudiy-cloud/worker-sdxl:latest` | GPU | 7860 | `/sdapi/v1/txt2img`, `/sdapi/v1/img2img` | Built and published. Stable Diffusion (AUTOMATIC1111 webui, API-only), backs `sdxl`. |
+| `ghcr.io/cloudiy-cloud/worker-ltx:latest` | GPU | 7861 | `POST /generate` → writes `<id>.mp4` to `/out` | Built and published. LTX-Video text-to-video, backs `ltx`. |
+| `ghcr.io/cloudiy-cloud/worker-tts:latest` | CPU | 8000→9978 | `POST /tts {"text"}` → `{"wav_b64"}` | Built and published. Piper text-to-speech, backs `chatterbox`. |
+| `ghcr.io/cloudiy-cloud/worker-audio:latest` | CPU | — | (text-to-audio) | Built and published, but **no catalog entry points at it** — there is no `stable-audio` manifest, so nothing can request it today. |
+| `onerahmet/openai-whisper-asr-webservice` | CPU | 9000→9977 | `POST /asr` (multipart `audio_file`) | Third-party public image, not built here. Backs `whisper-ep` and works today. Model size via `CLOUDIY_WHISPER_MODEL=tiny\|base\|small\|medium\|large-v3` (default `base`); changing it recreates the worker on the next call. |
 
-Image and audio endpoints are GPU/worker-gated and report honestly (`"needs"` in
-the JSON) until the image exists on the serving node; text (`llama-ep`, via a
-CPU Ollama worker) runs today.
+Publishing is done by `.github/workflows/publish-workers.yml`, which pushes to
+`ghcr.io/${{ github.repository_owner }}` and pins the resulting digests into
+`crates/cloudiy/worker_digests.json`. **A freshly published package is private
+by default** — until it is made public in the organization's package settings,
+another provider pulling it gets a registry `denied`.
 
-Both are **GPU-only**: they require a Linux host with an NVIDIA GPU and the
-NVIDIA Container Toolkit, and must be run with `--gpus all`. They will not run on
-macOS or on a CPU-only host.
+`worker-sdxl` and `worker-ltx` are **GPU-only**: they need a Linux host with an
+NVIDIA GPU and the NVIDIA Container Toolkit, and must run with `--gpus all`.
+They will not run on macOS or a CPU-only host. `worker-tts` and `worker-audio`
+are CPU images, so any provider can serve them.
 
 ## Directory layout
 
@@ -25,10 +32,15 @@ workers/
 ├── sdxl/
 │   ├── Dockerfile     # CUDA base + AUTOMATIC1111 webui (--api --listen --port 7860 --nowebui)
 │   └── launch.sh      # optional checkpoint download, then boots the API server
-└── ltx/
-    ├── Dockerfile     # CUDA base + diffusers LTXPipeline + FastAPI wrapper
-    └── server.py      # FastAPI server on :7861, writes /out/<id>.mp4
+├── ltx/
+│   ├── Dockerfile     # CUDA base + diffusers LTXPipeline + FastAPI wrapper
+│   └── server.py      # FastAPI server on :7861, writes /out/<id>.mp4
+├── tts/               # CPU — Piper text-to-speech
+└── audio/             # CPU — MusicGen-small text-to-audio
 ```
+
+Adding a worker means adding a directory here **and** listing its name in
+`publish-workers.yml`; a manifest alone only announces one.
 
 ## Building & publishing (HUMAN steps)
 
@@ -44,22 +56,28 @@ Two ways to build & push:
    ./scripts/build-workers.sh
    ```
 
-2. **Via CI** — push a tag matching `worker-v*` and `.github/workflows/workers.yml`
-   builds and pushes both images using the repo's `GITHUB_TOKEN`:
+2. **Via CI** — `.github/workflows/publish-workers.yml` builds and pushes using
+   the repo's `GITHUB_TOKEN`, then commits the resulting digests. Either push a
+   tag matching `workers-v*`:
    ```bash
-   git tag worker-v0.1.0
-   git push origin worker-v0.1.0
+   git tag workers-v0.1.0
+   git push origin workers-v0.1.0
+   ```
+   or dispatch it for a subset (the input is space-separated; default is all
+   four):
+   ```bash
+   gh workflow run publish-workers.yml -f workers="tts audio"
    ```
 
 ## Testing locally (on a Linux + NVIDIA host)
 
 ```bash
 # Image worker
-docker run --gpus all -p 7860:7860 ghcr.io/cloudiy/worker-sdxl:latest
+docker run --gpus all -p 7860:7860 ghcr.io/cloudiy-cloud/worker-sdxl:latest
 # then:  curl -X POST localhost:7860/sdapi/v1/txt2img -d '{"prompt":"a cat","steps":20}'
 
 # Video worker (mount an /out volume so you can retrieve the mp4)
-docker run --gpus all -p 7861:7861 -v "$PWD/out:/out" ghcr.io/cloudiy/worker-ltx:latest
+docker run --gpus all -p 7861:7861 -v "$PWD/out:/out" ghcr.io/cloudiy-cloud/worker-ltx:latest
 # then:  curl -X POST localhost:7861/generate -d '{"prompt":"a rocket launch"}'
 ```
 

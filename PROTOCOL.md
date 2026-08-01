@@ -568,7 +568,7 @@ Shape (adopted from ODS's `manifest.yaml`, carrying §16.1's `schema_version` +
   "compatibility": { "min": 1, "max": 1 },
   "worker": {
     "id": "sdxl",
-    "image": "ghcr.io/cloudiy/worker-sdxl:latest",
+    "image": "ghcr.io/cloudiy-cloud/worker-sdxl:latest",
     "category": "image",
     "license": "CreativeML-Open-RAIL++-M",
     "model": "Stable Diffusion XL (Stability)",

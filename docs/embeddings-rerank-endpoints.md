@@ -28,9 +28,9 @@ here and the container request is in `HANDOFF.md`.
 
 | Key | Model | License | Category | Worker image |
 |---|---|---|---|---|
-| `bge-m3` | BGE-M3 (BAAI) | MIT | `embed` | `ghcr.io/cloudiy/worker-embed:latest` |
-| `minilm` | all-MiniLM-L6-v2 | Apache 2.0 | `embed` | `ghcr.io/cloudiy/worker-embed:latest` |
-| `bge-rerank` | BGE-reranker-v2-m3 (BAAI) | Apache 2.0 | `rerank` | `ghcr.io/cloudiy/worker-rerank:latest` |
+| `bge-m3` | BGE-M3 (BAAI) | MIT | `embed` | `ghcr.io/cloudiy-cloud/worker-embed:latest` |
+| `minilm` | all-MiniLM-L6-v2 | Apache 2.0 | `embed` | `ghcr.io/cloudiy-cloud/worker-embed:latest` |
+| `bge-rerank` | BGE-reranker-v2-m3 (BAAI) | Apache 2.0 | `rerank` | `ghcr.io/cloudiy-cloud/worker-rerank:latest` |
 
 Pricing (`crates/protocol/src/pricing.rs`, CPU class, posted micro-USDC):
 `minilm` 480 · `bge-m3` 800 · `bge-rerank` 1600 — cheap, high-volume.

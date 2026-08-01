@@ -314,7 +314,7 @@ with a genuine `i32::MIN` exit code (unreachable in practice).
 
 ### Product completeness for a working end-to-end public network
 11. **Published GPU worker images + first NVIDIA nodes** — image/video endpoints and
-    real GPU inference need `ghcr.io/cloudiy/*` workers to exist and a GPU provider
+    real GPU inference need `ghcr.io/cloudiy-cloud/*` workers to exist and a GPU provider
     online. Until then those endpoints correctly report "needs a GPU node."
 12. **A hosted directory + a baked default** (`CLOUDIY_DEFAULT_DIRECTORY`) so a
     zero-config consumer discovers providers without flags.
